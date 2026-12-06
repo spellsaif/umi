@@ -68,25 +68,29 @@ fn main() {
 
 ### Connection and Transactions
 
-- `umi::open(path, wal = true, busy_ms = 5000) -> sqlite::Db`: Opens a database, configures `busy_timeout`, and enables `PRAGMA journal_mode = WAL` for file-backed databases.
+- `umi::open(path, wal = true, busy_ms = 5000, flags = sqlite::READ_WRITE | sqlite::CREATE, foreign_keys = true, sync_normal = true) -> sqlite::Db`: Opens a database with `flags` and `foreign_keys`, configures `busy_timeout`, and enables `PRAGMA journal_mode = WAL` (and `PRAGMA synchronous = NORMAL` if `sync_normal`) for writable file-backed databases.
 - `umi::close(db) -> bool`: Closes the database handle.
 - `umi::run() { ... } -> sqlite::Error[]`: Captures `sqlite::fail` errors from the enclosed block.
 - `umi::tx(db) { ... } -> sqlite::Error[]`: Runs a transaction (or nested savepoint) that commits on normal exit and rolls back on failure.
 
 ### Queries and Struct Mapping
 
-- `umi::exec(db, sql)` and `umi::exec(db, sql, params) -> i64`: Executes raw SQL or `:name`-parameterized statements, returning `sqlite::changes(db)`.
-- `umi::insert(db, table, row) -> i64`: Builds `INSERT INTO <table> (...) VALUES (...)` from `fields<T>`, binds all fields, and returns `sqlite::last_insert_rowid(db)`.
-- `umi::one(db, sql, out) -> bool` and `umi::one(db, sql, params, out) -> bool`: Fetches the first row into `out` by matching SQLite column names to `fields<T>`.
-- `umi::each<T>(db, sql) { row => ... }` and `umi::each<T>(db, sql, params) { row => ... }`: Streams matching rows without allocating a result array (works with `u8[>..]` and `root struct` types).
-- `umi::all(db, sql, out)` and `umi::all(db, sql, params, out)`: Collects rows into `T[>..]` for fixed-size structs.
-- `umi::count(db, sql) -> i64` and `umi::count(db, sql, params) -> i64`: Reads the first integer column of the first row.
+- `umi::exec(db, sql)`, `umi::exec_changes(db, sql) -> i64`, `umi::exec(db, sql, params) -> i64`, and `umi::exec_args(db, sql, args) -> i64`: Executes raw SQL, `:name`-parameterized statements, or positional `umi::Val` arguments (`val_null`, `val_i64`, `val_f64`, `val_bool`, `val_text`, `val_blob`).
+- `umi::insert(db, table, row) -> i64`, `umi::insert_or_ignore(db, table, row) -> i64`, `umi::insert_many(db, table, rows) -> i64`, `umi::upsert(db, table, row, conflict_col) -> i64`, and `umi::update(db, table, row, pk = "id") -> i64`: Quotes identifiers safely, builds parameterized statements from `fields<T>`, and supports `DEFAULT VALUES` for 0-field structs.
+- `umi::one(db, sql, out) -> bool`, `umi::one(db, sql, params, out) -> bool`, `umi::one_args(db, sql, args, out) -> bool`, and `umi::one_strict(...)`: Fetches the first row into `out` with strict SQLite column type validation; `one_strict` also fails on unmapped columns or missing non-optional fields.
+- `umi::each<T>(db, sql) { row => ... }`, `umi::each<T>(db, sql, params) { row => ... }`, and `umi::each_strict<T>(db, sql, params) { row => ... }`: Streams matching rows without allocating a result array.
+- `umi::all(db, sql, out)`, `umi::all(db, sql, params, out)`, and `umi::all_args(db, sql, args, out)`: Collects rows into `T[>..]` for fixed-size structs.
+- `umi::count(db, sql) -> i64`, `umi::exists(db, sql) -> bool`, `umi::scalar_i64(db, sql) -> i64, bool`, `umi::scalar_f64(db, sql) -> f64, bool`, `umi::scalar_text(db, sql, out) -> bool`, and `umi::scalar_opt(db, sql, out) -> bool` (each with optional `params`).
+- `umi::prepare(db, sql) -> umi::Stmt`, `umi::bind(st, params)`, `umi::bind_args(st, args)`, `umi::step_exec(db, st) -> i64`, `umi::step_one(st, out) -> bool`, `umi::step_all(st, out)`, `umi::reset(st)`, `umi::clear_bindings(st)`, `umi::finalize(st)`: Reusable prepared statement API.
 - `umi::Opt<T>`, `umi::some(v)`, `umi::none<T>()`: Explicit nullable column wrapper (`NULL` maps to `has: false`, non-optional fields fail on `NULL`).
+- `umi::Blob`, `umi::blob(bytes)`, `umi::BlobRef`, `umi::blob_ref(bytes)`: Explicit `BLOB` binding and scanning.
 
 ### Schema and Migrations
 
-- `umi::create_table<T>(db, table, pk = "id")`: Creates the table if it does not exist, mapping `fields<T>` to SQLite `INTEGER`, `REAL`, `TEXT`, `PRIMARY KEY`, and `NOT NULL` constraints.
-- `umi::migrate(db, version) { ... }`: Applies `version` once inside a transaction and records it in `_umi_migrations`.
+- `umi::create_table<T>(db, table, pk = "id", autoincrement = false)`: Creates the table if it does not exist, quoting identifiers and mapping `fields<T>` to SQLite `INTEGER`, `REAL`, `TEXT`, `BLOB`, `PRIMARY KEY` (`AUTOINCREMENT`), and `NOT NULL` constraints.
+- `umi::create_index(db, table, index_name, cols, unique = false)`, `umi::add_column(db, table, col_name, col_type, not_null = false, default_sql = "")`, `umi::drop_table(db, table)`: DDL helpers.
+- `umi::migrate(db, version, name = "") { ... }` and `umi::migrate_strict(db, version, name = "") { ... }`: Applies `version` once inside a transaction, recording `version`, `name`, and `applied_at` in `_umi_migrations` (`migrate_strict` enforces sequential versions).
+- `umi::current_version(db) -> i64` and `umi::has_migration(db, version) -> bool`: Migration inspection helpers.
 
 ## Testing
 
